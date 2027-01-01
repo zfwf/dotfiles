@@ -5,49 +5,59 @@ function mklink {
     cmd /c mklink $args
 }
 
+function Install-When-Unavailable {
+    param (
+        [Parameter(Mandatory = $true, Position = 0)]
+        [string]$CommandName,
+
+        [Parameter(Mandatory = $true, Position = 1)]
+        [ScriptBlock]$InstallScript
+    )
+
+    if (-not (Get-Command $CommandName -ErrorAction SilentlyContinue)) {
+        Write-Host "'$CommandName' not found. Running install command..." -ForegroundColor Yellow
+        
+        # Execute the passed script block
+        & $InstallScript
+    }
+    else {
+        Write-Host "'$CommandName' is already installed." -ForegroundColor Green
+    }
+}
+
+
 # vi mode
 Install-Module -Name PSReadLine -Scope CurrentUser -AllowClobber -Force
 
 # install x-cmd
-[System.Text.Encoding]::GetEncoding("utf-8").GetString($(Invoke-WebRequest -Uri "https://get.x-cmd.com/x-cmd.ps1").RawContentStream.ToArray()) | Invoke-Expression
+Install-When-Unavailable "x" { [System.Text.Encoding]::GetEncoding("utf-8").GetString($(Invoke-WebRequest -Uri "https://get.x-cmd.com/x-cmd.ps1").RawContentStream.ToArray()) | Invoke-Expression }
 
 # install scoop (`x scoop` is just a wrapper over scoop)
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
-Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
+Install-When-Unavailable "scoop" {
+    Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+    Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
+}
 
-# scoop buckets
-x scoop bucket add extras
+# setup pkgs in scoop
+$scoopUrl = "https://raw.githubusercontent.com/zfwf/dotfiles/refs/heads/main/scoop.json"
 
-# git
-x scoop install git
-x scoop install extras/git-credential-manager
-
-# bitwarden
-scoop install extras/bitwarden
-scoop install main/bitwarden-cli
-
-# lang version manager
-x scoop install fnm # nodejs
-x scoop install rustup # rust
-x scoop install uv # python
-
-# tools
-x scoop install make
-x scoop install extras/vscode
-x scoop install extras/paint.net
-
-# starship prompt
-x scoop install starship
-
-# nerd font
-x scoop bucket add nerd-fonts
-x scoop install nerd-fonts/CascadiaCode-NF
+try {
+    $tempFile = "$env:TEMP\scoopfile.json"
+    Invoke-RestMethod -Uri $scoopUrl -OutFile $tempFile -ErrorAction Stop
+    scoop import $tempFile
+    Remove-Item $tempFile -ErrorAction SilentlyContinue
+}
+catch {
+    Write-Warning "Scoop import file unavailable at $scoopUrl. Continuing..."
+}
 
 # update path for scoop shims
 $env:Path = [System.Environment]::GetEnvironmentVariable("Path","User") + ";" + [System.Environment]::GetEnvironmentVariable("Path","Machine")
 
 # setup dotfiles
-[System.Text.Encoding]::GetEncoding("utf-8").GetString($(Invoke-WebRequest -Uri "https://raw.githubusercontent.com/zfwf/dotfiles/refs/heads/main/install/setup-dotfiles.sh").RawContentStream.ToArray()) | Invoke-Expression
+if (-not (Test-Path "$HOME/.cfg")) {
+    [System.Text.Encoding]::GetEncoding("utf-8").GetString($(Invoke-WebRequest -Uri "https://raw.githubusercontent.com/zfwf/dotfiles/refs/heads/main/install/setup-dotfiles.sh").RawContentStream.ToArray()) | Invoke-Expression
+}
 
 # setup git config
 if (-not (Test-Path "$HOME/.gitconfig")) {
